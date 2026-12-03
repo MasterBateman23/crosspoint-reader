@@ -82,3 +82,25 @@ TEST(ProgressComparison, AlternateRecordMustBeStrictlyAhead) {
                                std::numeric_limits<float>::infinity()),
             RemoteRecordChoice::Primary);
 }
+
+TEST(OfferRemoteProgressOnWake, OffersAFurtherPositionFromAnotherDevice) {
+  EXPECT_TRUE(offerRemoteProgressOnWake(ProgressComparison::RemoteAhead, "test", "curl", "CrossPoint-1a2b",
+                                        "crosspoint-reader"));
+}
+
+TEST(OfferRemoteProgressOnWake, OffersAnotherCrossPointWithItsOwnName) {
+  EXPECT_TRUE(offerRemoteProgressOnWake(ProgressComparison::RemoteAhead, "CrossPoint-9f00", "crosspoint-reader",
+                                        "CrossPoint-1a2b", "crosspoint-reader"));
+}
+
+TEST(OfferRemoteProgressOnWake, NeverOffersThisDevicesOwnRecord) {
+  EXPECT_FALSE(offerRemoteProgressOnWake(ProgressComparison::RemoteAhead, "CrossPoint-1a2b", "crosspoint-reader",
+                                         "CrossPoint-1a2b", "crosspoint-reader"));
+}
+
+TEST(OfferRemoteProgressOnWake, NeverOffersAPositionThatIsNotAhead) {
+  for (const auto comparison :
+       {ProgressComparison::LocalAhead, ProgressComparison::Synchronized, ProgressComparison::Unknown}) {
+    EXPECT_FALSE(offerRemoteProgressOnWake(comparison, "test", "curl", "CrossPoint-1a2b", "crosspoint-reader"));
+  }
+}

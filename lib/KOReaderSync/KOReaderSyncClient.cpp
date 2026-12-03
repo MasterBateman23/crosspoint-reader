@@ -4,7 +4,9 @@
 #include <HalMemory.h>
 #include <Logging.h>
 #include <SecureHttpClient.h>
+#include <esp_mac.h>
 
+#include <cstdio>
 #include <string>
 
 #include "KOReaderCredentialStore.h"
@@ -12,9 +14,6 @@
 int KOReaderSyncClient::lastHttpCode = 0;
 
 namespace {
-// Device identifier for CrossPoint reader
-constexpr char DEVICE_NAME[] = "CrossPoint";
-
 // wolfSSL uses the default allocator, which can use PSRAM on supported builds.
 // Keep a free-space floor and room for a full TLS record when the server does
 // not negotiate our smaller record limit. These are preflight margins, not a
@@ -252,7 +251,7 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   }
   doc["progress"] = progress.progress;
   doc["percentage"] = progress.percentage;
-  doc["device"] = DEVICE_NAME;
+  doc["device"] = deviceName();
   doc["device_id"] = DEVICE_ID;
   if (progress.position.has_value() && KOREADER_STORE.supportsRichProgress()) {
     // Enhanced position is opt-in by server type; strict KOSync never receives it.
@@ -295,6 +294,14 @@ KOReaderSyncClient::Error KOReaderSyncClient::updateProgress(const KOReaderProgr
   if (httpCode >= 200 && httpCode < 300) return OK;
   if (httpCode == 401) return AUTH_FAILED;
   return SERVER_ERROR;
+}
+
+std::string KOReaderSyncClient::deviceName() {
+  uint8_t mac[6] = {};
+  esp_efuse_mac_get_default(mac);
+  char name[20];
+  snprintf(name, sizeof(name), "CrossPoint-%02x%02x", mac[4], mac[5]);
+  return name;
 }
 
 const char* KOReaderSyncClient::errorString(Error error) {

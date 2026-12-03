@@ -43,6 +43,7 @@
 #include "KOReaderCredentialStore.h"
 #include "KOReaderSyncActivity.h"
 #include "MappedInputManager.h"
+#include "ProgressComparison.h"
 #include "ProgressMapper.h"
 #include "QrDisplayActivity.h"
 #include "ReaderActivity.h"
@@ -56,11 +57,13 @@
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/settings/TextSettingsActivity.h"
+#include "activities/util/ConfirmationActivity.h"
 #include "clippings/ClippingText.h"
 #include "clippings/ClippingsManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "sync/SyncEngine.h"
+#include "sync/WakeProgress.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
 #include "util/ScreenshotUtil.h"
@@ -787,6 +790,8 @@ void EpubReaderActivity::loop() {
 
   rememberBookOnceRendered();
 
+  if (auto remote = wakeProgress::take(epub->getPath())) offerWakeProgress(*remote);
+
   // The radio stopped for a chapter build: once the render task has let go of the lock, that page
   // is on screen; once the build tick below has finished the chapter, no parser is left alive and
   // the radio may start again.
@@ -1239,6 +1244,55 @@ void EpubReaderActivity::applyProgressChange(const ProgressChangeResult& sync) {
     nextPageNumber = targetPage;
   }
   requestUpdate();
+}
+
+// Progress fetch on wake: asks before moving to a further position another device saved.
+void EpubReaderActivity::offerWakeProgress(const KOReaderProgress& remote) {
+  CrossPointPosition remotePos;
+  ProgressComparison comparison;
+  {
+    RenderLock lock;
+    const int totalPages = section ? section->estimatedTotalPages() : cachedChapterTotalPageCount;
+    // Mapped as the manual sync maps it: the XPath first, the rich position as a fallback.
+    remotePos = ProgressMapper::toCrossPoint(epub, {remote.progress, remote.percentage}, renderer, currentSpineIndex,
+                                             totalPages);
+    if (!remotePos.hasVisibleTextOffset && remote.position.has_value()) {
+      const bool sameXPath = remote.position->xpath == remote.progress;
+      if (const auto rich = ProgressMapper::fromRichPosition(epub, *remote.position, renderer, sameXPath)) {
+        remotePos = *rich;
+      }
+    }
+    const CrossPointPosition localPos = getCurrentPosition();
+    const float localPercentage = epub->calculateProgress(currentSpineIndex, chapterPosition().chapterFraction());
+    comparison = compareProgress(localPos, localPercentage, remotePos, remote.percentage);
+  }
+  LOG_INF("SYNC", "Wake fetch: comparison=%d device=%s spine=%d page=%d", static_cast<int>(comparison),
+          remote.device.c_str(), remotePos.spineIndex, remotePos.pageNumber);
+  if (!offerRemoteProgressOnWake(comparison, remote.device, remote.deviceId, KOReaderSyncClient::deviceName(),
+                                 KOReaderSyncClient::DEVICE_ID)) {
+    return;
+  }
+
+  char heading[48];
+  snprintf(heading, sizeof(heading), tr(STR_CONTINUE_FROM_PAGE), remotePos.pageNumber + 1);
+  const int tocIndex = epub->getTocIndexForSpineIndex(remotePos.spineIndex);
+  std::string body = tocIndex >= 0 ? epub->getTocItem(tocIndex).title : "";
+  char percent[16];
+  snprintf(percent, sizeof(percent), "%s%d%%", body.empty() ? "" : " - ",
+           static_cast<int>(std::clamp(remote.percentage, 0.0f, 1.0f) * 100.0f + 0.5f));
+  body += percent;
+
+  ProgressChangeResult target;
+  target.spineIndex = remotePos.spineIndex;
+  target.page = remotePos.pageNumber;
+  target.totalPages = remotePos.totalPages;
+  target.hasVisibleTextOffset = remotePos.hasVisibleTextOffset;
+  target.visibleTextOffset = remotePos.visibleTextOffset;
+  auto prompt = makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, heading, body, tr(STR_NO), tr(STR_YES));
+  if (!prompt) return;
+  startActivityForResult(std::move(prompt), [this, target](const ActivityResult& result) {
+    if (!result.isCancelled) applyProgressChange(target);
+  });
 }
 
 int EpubReaderActivity::currentTocIndex() const {
