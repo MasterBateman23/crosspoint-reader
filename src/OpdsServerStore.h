@@ -21,6 +21,10 @@ struct OpdsServer {
   static constexpr size_t MAX_CUSTOM_HEADERS = 2;
   std::array<HttpHeader, MAX_CUSTOM_HEADERS> customHeaders;
 
+  // Download this server's feed into /Inbox on the way into sleep (see
+  // sync/InboxSync.h). At most one server is marked.
+  bool autoInbox = false;
+
   // Headers with a non-empty name, ready to hand to HttpDownloader.
   std::vector<HttpDownloader::Header> activeCustomHeaders() const;
 };
@@ -38,6 +42,9 @@ class OpdsServerStore : public PersistableStore<OpdsServerStore> {
 
   OpdsServerStore() = default;
 
+  // Keeps the auto-inbox mark on servers[keep] only, when it is marked.
+  void clearOtherAutoInbox(size_t keep);
+
   friend class PersistableStore<OpdsServerStore>;
 
  public:
@@ -51,6 +58,8 @@ class OpdsServerStore : public PersistableStore<OpdsServerStore> {
 
   const std::vector<OpdsServer>& getServers() const { return servers; }
   const OpdsServer* getServer(size_t index) const;
+  // The server marked for auto-download to /Inbox, or nullptr.
+  const OpdsServer* getAutoInboxServer() const;
   size_t getCount() const { return servers.size(); }
   bool hasServers() const { return !servers.empty(); }
 };

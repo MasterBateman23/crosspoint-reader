@@ -14,6 +14,7 @@ void OpdsServerStore::toJson(JsonDocument& doc) const {
     obj["url"] = server.url;
     obj["username"] = server.username;
     obj["password_obf"] = obfuscation::obfuscateToBase64(server.password);
+    if (server.autoInbox) obj["auto_inbox"] = true;
     JsonArray headers = obj["headers"].to<JsonArray>();
     for (const auto& header : server.customHeaders) {
       JsonObject headerObj = headers.add<JsonObject>();
@@ -38,6 +39,7 @@ bool OpdsServerStore::fromJson(JsonVariantConst doc) {
     server.url = obj["url"] | "";
     server.username = obj["username"] | "";
     server.password = extractPassword(obj, needsResave);
+    server.autoInbox = obj["auto_inbox"] | false;
 
     size_t headerIndex = 0;
     for (JsonObjectConst headerObj : obj["headers"].as<JsonArrayConst>()) {
@@ -48,6 +50,13 @@ bool OpdsServerStore::fromJson(JsonVariantConst doc) {
     }
 
     servers.push_back(std::move(server));
+  }
+  // A hand-edited file may mark several servers; the first one wins.
+  for (size_t i = 0; i < servers.size(); i++) {
+    if (servers[i].autoInbox) {
+      clearOtherAutoInbox(i);
+      break;
+    }
   }
 
   LOG_DBG("OPS", "Loaded %zu OPDS servers from file", servers.size());
@@ -67,6 +76,7 @@ bool OpdsServerStore::addServer(const OpdsServer& server) {
   }
 
   servers.push_back(server);
+  clearOtherAutoInbox(servers.size() - 1);
   LOG_DBG("OPS", "Added server: %s", server.name.c_str());
   return saveToFile();
 }
@@ -77,6 +87,7 @@ bool OpdsServerStore::updateServer(size_t index, const OpdsServer& server) {
   }
 
   servers[index] = server;
+  clearOtherAutoInbox(index);
   LOG_DBG("OPS", "Updated server: %s", server.name.c_str());
   return saveToFile();
 }
@@ -96,6 +107,20 @@ const OpdsServer* OpdsServerStore::getServer(size_t index) const {
     return nullptr;
   }
   return &servers[index];
+}
+
+const OpdsServer* OpdsServerStore::getAutoInboxServer() const {
+  for (const auto& server : servers) {
+    if (server.autoInbox) return &server;
+  }
+  return nullptr;
+}
+
+void OpdsServerStore::clearOtherAutoInbox(const size_t keep) {
+  if (!servers[keep].autoInbox) return;
+  for (size_t i = 0; i < servers.size(); i++) {
+    if (i != keep) servers[i].autoInbox = false;
+  }
 }
 
 std::vector<HttpDownloader::Header> OpdsServer::activeCustomHeaders() const {

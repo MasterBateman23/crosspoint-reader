@@ -14,10 +14,12 @@ namespace fui = freeink::ui;
 
 namespace {
 // Editable fields: Name, URL, Username, Password, Custom Header 1, Custom
-// Header 2. Existing servers also show a Delete option (BASE_ITEMS + 1).
-constexpr int BASE_ITEMS = 6;
+// Header 2, Auto-download to /Inbox. Existing servers also show a Delete
+// option (BASE_ITEMS + 1).
+constexpr int BASE_ITEMS = 7;
 constexpr int CUSTOM_HEADER_1_INDEX = 4;
 constexpr int CUSTOM_HEADER_2_INDEX = 5;
+constexpr int AUTO_INBOX_INDEX = 6;
 }  // namespace
 
 OpdsSettingsActivity::OpdsSettingsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -25,9 +27,9 @@ OpdsSettingsActivity::OpdsSettingsActivity(GfxRenderer& renderer, MappedInputMan
     : UiListActivity("OpdsSettings", renderer, mappedInput), serverIndex(serverIndex) {
   // Labels never change (unlike the values, which track editServer's fields
   // live), so they're set once here rather than every buildScreen() call.
-  static constexpr StrId fieldNames[BASE_ITEMS] = {StrId::STR_SERVER_NAME,     StrId::STR_OPDS_SERVER_URL,
-                                                   StrId::STR_USERNAME,        StrId::STR_PASSWORD,
-                                                   StrId::STR_CUSTOM_HEADER_1, StrId::STR_CUSTOM_HEADER_2};
+  static constexpr StrId fieldNames[BASE_ITEMS] = {
+      StrId::STR_SERVER_NAME,     StrId::STR_OPDS_SERVER_URL, StrId::STR_USERNAME,       StrId::STR_PASSWORD,
+      StrId::STR_CUSTOM_HEADER_1, StrId::STR_CUSTOM_HEADER_2, StrId::STR_OPDS_AUTO_INBOX};
   for (int i = 0; i < BASE_ITEMS; i++) {
     fieldRowItems[i].label = I18N.get(fieldNames[i]);
     fieldRowItems[i].actionValue = static_cast<int16_t>(i);
@@ -170,6 +172,11 @@ void OpdsSettingsActivity::handleSelection() {
     startActivityForResult(
         std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, I18N.get(label), prefill, 160, InputType::Text),
         handler);
+  } else if (nav.selected == AUTO_INBOX_INDEX) {
+    // Saving a marked server clears the mark on every other server.
+    editServer.autoInbox = !editServer.autoInbox;
+    saveServer();
+    requestUpdate();
   } else if (nav.selected == BASE_ITEMS && !isNewServer) {
     // Delete flow is only available for existing servers.
     if (!OPDS_STORE.removeServer(static_cast<size_t>(serverIndex))) {
@@ -211,6 +218,7 @@ void OpdsSettingsActivity::buildScreen(UiScreen& screen) {
     fieldRowItems[CUSTOM_HEADER_1_INDEX + i].value =
         headerDisplayBuf[i].empty() ? tr(STR_NOT_SET) : headerDisplayBuf[i].c_str();
   }
+  fieldRowItems[AUTO_INBOX_INDEX].value = editServer.autoInbox ? tr(STR_STATE_ON) : tr(STR_STATE_OFF);
 
   fui::ListProps props;
   props.items = fieldRowItems;
