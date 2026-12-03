@@ -6,6 +6,10 @@
 // (EPUB, XTC, or TXT). Does nothing for other file types.
 void clearBookCache(const std::string& path);
 
+// Like clearBookCache, but keeps the saved reading position. Call after the file
+// at `path` is overwritten with a new version of the same book.
+void clearBookCacheKeepProgress(const std::string& path);
+
 // Call after the file at `path` is replaced or removed. If it is a custom sleep
 // image (/sleep.bmp, or a file in /sleep or /.sleep), removes the converted
 // copies in /.crosspoint so the next sleep converts it again.
