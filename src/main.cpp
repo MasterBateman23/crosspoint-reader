@@ -58,6 +58,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "platform/UsbSerialJtagHandoff.h"
+#include "sync/InboxSync.h"
 #include "sync/SyncEngine.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
@@ -534,6 +535,19 @@ static void syncBookOnSleep(const bool allowNetwork) {
   syncEngine::syncOnSleep();
 }
 
+// Auto-inbox: downloads new and changed books from the OPDS server marked for
+// it. Runs after Sync On Sleep, so the book is closed and its progress pushed.
+static void syncInboxOnSleep(const bool allowNetwork) {
+  const OpdsServer* server = OPDS_STORE.getAutoInboxServer();
+  if (!server) return;
+  if (!allowNetwork) {
+    LOG_INF("SLP", "Inbox sync skipped: network not allowed");
+    return;
+  }
+  if (!joinWifiForSleep(false)) return;
+  inboxSync::run(*server);
+}
+
 #if FREEINK_DEVICE_PICCO
 // Charge strip along the bottom of the retained sleep screen.
 static void drawSleepChargeStrip(const bool charging, const uint16_t percent) {
@@ -614,6 +628,7 @@ void enterDeepSleep(bool fromTimeout = false) {
   }
 
   syncBookOnSleep(bluetoothStopped);
+  syncInboxOnSleep(bluetoothStopped);
 
   // Tear down WiFi so the modem power domain isn't held alive across deep sleep.
   // Wake from deep sleep is effectively a chip reset, so no state needs to survive.

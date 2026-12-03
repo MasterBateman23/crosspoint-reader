@@ -5,7 +5,8 @@
 
 /**
  * Edit screen for a single OPDS server.
- * Shows Name, URL, Username, Password fields and a Delete option.
+ * Shows Name, URL, Username, Password, custom header and auto-inbox fields
+ * and a Delete option.
  * Used for both adding new servers and editing existing ones.
  */
 class OpdsSettingsActivity final : public UiListActivity {
@@ -33,12 +34,12 @@ class OpdsSettingsActivity final : public UiListActivity {
   void handleSelection();
   bool saveServer();
 
-  // Row storage: at most 7 rows (Name/URL/Username/Password/2 custom headers
-  // + Delete, see BASE_ITEMS in the .cpp), so a fixed-capacity array avoids
-  // any heap allocation for the row list. Labels are set once in the
+  // Row storage: at most 8 rows (Name/URL/Username/Password/2 custom headers/
+  // auto-inbox + Delete, see BASE_ITEMS in the .cpp), so a fixed-capacity array
+  // avoids any heap allocation for the row list. Labels are set once in the
   // constructor (they never change); buildScreen() only refreshes the value
   // pointers.
-  static constexpr int MAX_MENU_ITEMS = 7;
+  static constexpr int MAX_MENU_ITEMS = 8;
   freeink::ui::ListItem fieldRowItems[MAX_MENU_ITEMS]{};
 
   // Masked "Name: ******" display text for the two custom header rows.

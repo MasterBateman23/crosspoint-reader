@@ -1876,6 +1876,8 @@ void CrossPointWebServer::handlePostOpdsServer() {
     // Preserve existing password if not explicitly provided
     if (!hasPasswordField && existing) password = existing->password;
     opdsServer.password = password;
+    // Set on the device only; the web form doesn't carry it.
+    if (existing) opdsServer.autoInbox = existing->autoInbox;
 
     for (size_t i = 0; i < OpdsServer::MAX_CUSTOM_HEADERS; i++) {
       if (hasHeadersField) {

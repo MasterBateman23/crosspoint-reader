@@ -404,6 +404,8 @@ CrossPoint supports saving multiple OPDS servers and switching between them when
    
    - **Username / Password**: Optional credentials for authenticated servers.
 
+   - **Auto-download to /Inbox**: When on, each time the device goes to sleep it joins a saved Wi-Fi network in range (battery at least 20%) and downloads new and changed books from this server's catalog root into `/Inbox`. A book is named after the last part of its download link (for example `/books/my-book.epub?v=2` becomes `/Inbox/my-book.epub`), and a changed book replaces the old copy and keeps your reading position. A book you delete is not downloaded again unless the server changes its link. Only one server can have this on, and downloads stop starting after 60 seconds; the rest come at the next sleep.
+
 4. Use **Delete Server** inside a server entry to remove it.
 
 Behavior notes:
