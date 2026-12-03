@@ -43,11 +43,10 @@ bool inbox::pruneState(std::vector<Item>& state, const std::vector<Item>& feed) 
 }
 
 void inbox::setHref(std::vector<Item>& state, const std::string& id, const std::string& href) {
-  for (Item& item : state) {
-    if (item.id == id) {
-      item.href = href;
-      return;
-    }
+  const auto it = std::find_if(state.begin(), state.end(), [&](const Item& item) { return item.id == id; });
+  if (it != state.end()) {
+    it->href = href;
+  } else {
+    state.push_back({id, href});
   }
-  state.push_back({id, href});
 }
