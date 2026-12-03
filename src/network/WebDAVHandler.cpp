@@ -403,7 +403,7 @@ void WebDAVHandler::handlePut(WebServer& s) {
     return;
   }
 
-  clearBookCache(path.c_str());
+  clearBookCacheKeepProgress(path.c_str());
   sleepImageChanged(path.c_str());
   if (library::isLibraryBookFile(path.c_str())) library::markLibraryIndexDirty();
   s.send(_putExisted ? 204 : 201);

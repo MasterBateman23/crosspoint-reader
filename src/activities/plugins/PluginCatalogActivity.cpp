@@ -1479,7 +1479,7 @@ HttpDownloader::DownloadError PluginCatalogActivity::downloadBook(const Item& it
     noteFileFailure();
     return result;
   }
-  clearBookCache(dest);
+  clearBookCacheKeepProgress(dest);
   if (library::isLibraryBookFile(dest)) library::markLibraryIndexDirty();
 
   // Optional per-book sidecar (e.g. a service book id keyed by the file's

@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "ClippingStore.h"
+#include "activities/reader/ProgressFile.h"
 
 bool isBookCacheDirectoryName(const char* name) {
   if (!name) {
@@ -34,6 +35,31 @@ void clearBookCache(const std::string& path) {
     return;
   }
   LOG_DBG("BookCache", "Done checking metadata cache for: %s", path.c_str());
+}
+
+void clearBookCacheKeepProgress(const std::string& path) {
+  std::string cachePath;
+  if (FsHelpers::hasReflowableBookExtension(path)) {
+    cachePath = Epub(path, "/.crosspoint").getCachePath();
+  } else if (FsHelpers::hasXtcExtension(path)) {
+    cachePath = Xtc(path, "/.crosspoint").getCachePath();
+  } else {
+    return;
+  }
+
+  // progress.bin is at most 10 bytes. The readers clamp a position past the end of a shorter book.
+  uint8_t progress[16];
+  int size = 0;
+  {
+    HalFile file;
+    if (Storage.openFileForRead("BookCache", cachePath + "/progress.bin", file)) {
+      size = file.read(progress, sizeof(progress));
+    }
+  }
+  clearBookCache(path);
+  if (size > 0 && Storage.mkdir(cachePath.c_str())) {
+    ProgressFile::writeAtomic(cachePath, progress, static_cast<size_t>(size));
+  }
 }
 
 void sleepImageChanged(const char* path) {
