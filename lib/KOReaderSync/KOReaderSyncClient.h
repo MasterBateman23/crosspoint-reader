@@ -74,6 +74,9 @@ class KOReaderSyncClient {
  public:
   // Every CrossPoint reader reports this id; the server scopes device data by account and id.
   static constexpr char DEVICE_ID[] = "crosspoint-reader";
+  // The device name sent with progress: "CrossPoint-" and the end of this reader's MAC, so a reader
+  // can tell its own record from another reader's, which DEVICE_ID cannot.
+  static std::string deviceName();
 
   enum Error {
     OK = 0,

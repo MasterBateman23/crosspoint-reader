@@ -4,6 +4,7 @@
 #include <Epub.h>
 #include <FontCacheManager.h>
 #include <FontDecompressor.h>
+#include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalClock.h>
 #include <HalDisplay.h>
@@ -60,6 +61,7 @@
 #include "platform/UsbSerialJtagHandoff.h"
 #include "sync/InboxSync.h"
 #include "sync/SyncEngine.h"
+#include "sync/WakeProgress.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
 #include "util/ScreenshotUtil.h"
@@ -402,30 +404,29 @@ static std::vector<WifiCredential> pickSleepNetworks() {
   return picked;
 }
 
-// Joins a saved network for work done on the way into sleep.
-// Bounded by a 10-second deadline per network, two networks at most, and
-// skipped below 20% battery; every reason
-// for not connecting is logged, because sleep itself never reports a failure.
-static bool joinWifiForSleep(const bool showPopup) {
-  if (WiFi.status() == WL_CONNECTED) return true;
-  // Plugin delivery and book sync both call this; a failed join is not repeated in the same sleep.
-  if (sleepJoinFailed) return false;
-  sleepJoinFailed = true;
-  // A failed reading is not a low battery: only a known low level skips the join.
+// Automatic Wi-Fi joins (sleep and wake) are skipped below this battery level.
+constexpr uint16_t AUTO_WIFI_MIN_BATTERY = 20;
+
+// A failed reading is not a low battery: only a known low level skips the join.
+static bool batteryAllowsAutoWifi() {
   uint16_t battery = 0;
   if (!powerManager.readBatteryPercentage(battery)) {
     LOG_INF("SLP", "Battery level unreadable; joining WiFi anyway");
-  } else if (battery < 20) {
-    LOG_INF("SLP", "Sleep WiFi join skipped: battery %u%% is below 20%%", battery);
+  } else if (battery < AUTO_WIFI_MIN_BATTERY) {
+    LOG_INF("SLP", "WiFi join skipped: battery %u%% is below %u%%", battery, AUTO_WIFI_MIN_BATTERY);
     return false;
   }
-  // Sleep can be the first WiFi use since boot or deep-sleep wake.
-  WIFI_STORE.loadFromFile();
-  if (showPopup) GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+  return true;
+}
+
+// Joins a saved network in range, from the store already loaded. Bounded by a
+// 10-second deadline per network and two networks at most. Draws nothing, so
+// the wake fetch can run it off the main loop.
+static bool joinSavedWifi() {
   WiFi.mode(WIFI_STA);
   const std::vector<WifiCredential> networks = pickSleepNetworks();
   if (networks.empty()) {
-    LOG_INF("SLP", "Sleep WiFi join skipped: no saved network in range");
+    LOG_INF("SLP", "WiFi join skipped: no saved network in range");
     return false;
   }
   // A network can be in range and still refuse the join (changed password, weak
@@ -452,8 +453,46 @@ static bool joinWifiForSleep(const bool showPopup) {
   // Modem sleep can stall requests for seconds; the radio is torn down right after this work.
   WiFi.setSleep(false);
   trustedtime::startSync();  // snap the clock floor while the network is up
+  return true;
+}
+
+// Joins a saved network for work done on the way into sleep. Skipped on low
+// battery; every reason for not connecting is logged, because sleep itself
+// never reports a failure.
+static bool joinWifiForSleep(const bool showPopup) {
+  if (WiFi.status() == WL_CONNECTED) return true;
+  // Plugin delivery and book sync both call this; a failed join is not repeated in the same sleep.
+  if (sleepJoinFailed) return false;
+  sleepJoinFailed = true;
+  if (!batteryAllowsAutoWifi()) return false;
+  // Sleep can be the first WiFi use since boot or deep-sleep wake.
+  WIFI_STORE.loadFromFile();
+  if (showPopup) GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
+  if (!joinSavedWifi()) return false;
   sleepJoinFailed = false;
   return true;
+}
+
+// Progress fetch on wake: the book a wake reopened, until its first page is on screen.
+static std::string wakeProgressBook;
+
+// Starts the wake fetch when Sync is set up for automatic syncing (Sync On Sleep),
+// the battery allows and a network is saved. The reader offers the result.
+static void startWakeProgress() {
+  const std::string book = std::move(wakeProgressBook);
+  wakeProgressBook.clear();
+  if (!KOREADER_STORE.hasCredentials() || !KOREADER_STORE.getSyncOnSleep()) return;
+  // shortcut: skipped while the Bluetooth page turner's radio is up; nothing here runs WiFi beside it.
+  const bleturner::Status ble = bleturner::status();
+  if (ble.running || ble.starting) {
+    LOG_INF("SYNC", "Wake fetch skipped: Bluetooth radio is up");
+    return;
+  }
+  if (!batteryAllowsAutoWifi()) return;
+  WIFI_STORE.loadFromFile();
+  if (WIFI_STORE.getCredentialCount() == 0) return;
+  LOG_INF("SYNC", "Wake fetch: starting for %s", book.c_str());
+  wakeProgress::start(book, joinSavedWifi);
 }
 
 // Plugin-event delivery on the way into deep sleep. sleep.enter is delivered
@@ -590,6 +629,7 @@ static bool holdSleepWhileUsbPowered() {
 
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
+  wakeProgress::wait();             // the wake fetch owns the radio until it ends
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();
 
@@ -972,6 +1012,10 @@ void setup() {
     APP_STATE.readerActivityLoadCount++;
     APP_STATE.saveToFile();
     activityManager.goToReader(path, allowFastInitialReaderRefresh);
+#if !(defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3)
+    // shortcut: no wake fetch on C3 boards; the open reader leaves too little heap for WiFi and TLS beside it.
+    if (FsHelpers::hasEpubExtension(path)) wakeProgressBook = path;
+#endif
   }
 
   if (resume == BootResume::Silent) {
@@ -1272,6 +1316,13 @@ void loop() {
   if (gpio.wasUsbStateChanged() && !activityManager.isReaderActivity()) {
     activityManager.requestUpdate();
   }
+
+  // Progress fetch on wake: starts once the reopened book shows its page. A
+  // screen change waits for it to end, since it owns the radio until then.
+  if (!wakeProgressBook.empty() && activityManager.isForegroundReader() && activityManager.isRemoteReaderContext()) {
+    startWakeProgress();
+  }
+  if (wakeProgress::busy() && !activityManager.isForegroundReader()) wakeProgress::wait();
 
   const unsigned long activityStartTime = millis();
   activityManager.loop();

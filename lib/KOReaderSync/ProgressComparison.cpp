@@ -49,3 +49,10 @@ RemoteRecordChoice selectRemoteRecord(const CrossPointPosition& primary, const f
              ? RemoteRecordChoice::Alternate
              : RemoteRecordChoice::Primary;
 }
+
+bool offerRemoteProgressOnWake(const ProgressComparison comparison, const std::string& remoteDevice,
+                               const std::string& remoteDeviceId, const std::string& ownDevice,
+                               const std::string& ownDeviceId) {
+  const bool fromThisDevice = remoteDevice == ownDevice && remoteDeviceId == ownDeviceId;
+  return comparison == ProgressComparison::RemoteAhead && !fromThisDevice;
+}
